@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lab Companion</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; max-width: 900px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 14px; margin: 12px 0; }
+    input, select, textarea, button { width: 100%; padding: 10px; margin: 8px 0; box-sizing: border-box; }
+    button { cursor: pointer; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .muted { color: #666; font-size: 0.95rem; }
+    .hide { display: none; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #eee; padding: 10px; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>Lab Companion</h1>
+  <p class="muted">MVP demo: Student submits a lab entry. Teacher views all submissions. (Data stored in this browser for now.)</p>
+
+  <!-- Login -->
+  <div class="card" id="loginCard">
+    <h2>Sign in</h2>
+    <label>Choose role</label>
+    <select id="role">
+      <option value="student">Student</option>
+      <option value="teacher">Teacher</option>
+    </select>
+    <label>Name</label>
+    <input id="name" placeholder="e.g., Christian / Mia" />
+    <label>Class Code (any word for now)</label>
+    <input id="classCode" placeholder="e.g., PERIOD3" />
+    <button onclick="login()">Continue</button>
+  </div>
+
+  <!-- Student View -->
+  <div class="card hide" id="studentCard">
+    <h2>Student: Submit Lab Entry</h2>
+    <div class="row">
+      <div>
+        <label>Lab Title</label>
+        <input id="labTitle" placeholder="e.g., Shoulder Special Tests Lab" />
+      </div>
+      <div>
+        <label>Date</label>
+        <input id="labDate" type="date" />
+      </div>
+    </div>
+    <label>Objective</label>
+    <input id="objective" placeholder="What was today’s goal?" />
+    <label>Procedure / Notes</label>
+    <textarea id="notes" rows="5" placeholder="Steps, observations, data, etc."></textarea>
+    <label>Reflection</label>
+    <textarea id="reflection" rows="4" placeholder="What did you learn? What was challenging?"></textarea>
+    <button onclick="submitEntry()">Submit</button>
+    <button onclick="logout()">Log out</button>
+  </div>
+
+  <!-- Teacher View -->
+  <div class="card hide" id="teacherCard">
+    <h2>Teacher: View Submissions</h2>
+    <p class="muted">Filter by class code. Export later (we can add CSV export next).</p>
+    <label>Class Code</label>
+    <input id="teacherClassCode" placeholder="e.g., PERIOD3" />
+    <button onclick="loadTeacher()">Load</button>
+    <div id="teacherTableWrap"></div>
+    <button onclick="logout()">Log out</button>
+  </div>
+
+<script>
+  const KEY = "lab_companion_entries_v1";
+
+  function getEntries() {
+    return JSON.parse(localStorage.getItem(KEY) || "[]");
+  }
+  function setEntries(entries) {
+    localStorage.setItem(KEY, JSON.stringify(entries));
+  }
+
+  function login() {
+    const role = document.getElementById("role").value;
+    const name = document.getElementById("name").value.trim();
+    const classCode = document.getElementById("classCode").value.trim();
+    if (!name || !classCode) return alert("Add your name and class code.");
+
+    sessionStorage.setItem("lc_role", role);
+    sessionStorage.setItem("lc_name", name);
+    sessionStorage.setItem("lc_classCode", classCode);
+
+    document.getElementById("loginCard").classList.add("hide");
+    if (role === "student") {
+      document.getElementById("studentCard").classList.remove("hide");
+      document.getElementById("labDate").valueAsDate = new Date();
+    } else {
+      document.getElementById("teacherCard").classList.remove("hide");
+      document.getElementById("teacherClassCode").value = classCode;
+      loadTeacher();
+    }
+  }
+
+  function logout() {
+    sessionStorage.clear();
+    document.getElementById("loginCard").classList.remove("hide");
+    document.getElementById("studentCard").classList.add("hide");
+    document.getElementById("teacherCard").classList.add("hide");
+  }
+
+  function submitEntry() {
+    const entry = {
+      id: crypto.randomUUID(),
+      name: sessionStorage.getItem("lc_name"),
+      classCode: sessionStorage.getItem("lc_classCode"),
+      labTitle: document.getElementById("labTitle").value.trim(),
+      labDate: document.getElementById("labDate").value,
+      objective: document.getElementById("objective").value.trim(),
+      notes: document.getElementById("notes").value.trim(),
+      reflection: document.getElementById("reflection").value.trim(),
+      createdAt: new Date().toISOString()
+    };
+
+    if (!entry.labTitle || !entry.labDate) return alert("Add a lab title and date.");
+
+    const entries = getEntries();
+    entries.push(entry);
+    setEntries(entries);
+
+    alert("Submitted!");
+    document.getElementById("labTitle").value = "";
+    document.getElementById("objective").value = "";
+    document.getElementById("notes").value = "";
+    document.getElementById("reflection").value = "";
+  }
+
+  function loadTeacher() {
+    const code = document.getElementById("teacherClassCode").value.trim();
+    const entries = getEntries().filter(e => e.classCode.toLowerCase() === code.toLowerCase());
+
+    if (!entries.length) {
+      document.getElementById("teacherTableWrap").innerHTML = "<p class='muted'>No submissions found for that class code (on this device).</p>";
+      return;
+    }
+
+    const rows = entries
+      .sort((a,b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+      .map(e => `
+        <tr>
+          <td>${escapeHtml(e.labDate || "")}</td>
+          <td>${escapeHtml(e.name || "")}</td>
+          <td>${escapeHtml(e.labTitle || "")}</td>
+          <td>${escapeHtml(e.objective || "")}</td>
+        </tr>
+      `).join("");
+
+    document.getElementById("teacherTableWrap").innerHTML = `
+      <table>
+        <thead><tr><th>Date</th><th>Student</th><th>Lab</th><th>Objective</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="muted">Next upgrade: click a row to view full notes + reflection, and add export.</p>
+    `;
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, s => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+    }[s]));
+  }
+</script>
+</body>
+</html>
